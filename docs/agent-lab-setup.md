@@ -1,0 +1,108 @@
+# Agent Lab environment (F21.3 / NOV-156)
+
+What it takes to run reproducible lab experiments on this machine, what is already in
+place, and the one step a script cannot do for itself.
+
+Read with `docs/quality-adjusted-performance-audit.md` (the baseline protocol) and
+`docs/agent-lab.md` (what the lab does). This page is only about making it runnable here.
+
+## Why everything runs in WSL
+
+Smart App Control on the Windows host blocks execution of every freshly built PE, so
+`regulus`, its test binaries and any headless agent must run inside WSL2. That is not a
+preference; `docs/execution-backend.md` records the measurement behind it.
+
+## What is verified on this machine
+
+| Piece | State |
+|---|---|
+| WSL2 distro `Ubuntu` | present |
+| Go toolchain in the distro | present (`~/local/go`) |
+| `opencode` (the only host verified as `measured-host`) | **present, v2.2.5**, at `~/.local/bin/opencode` |
+| Agent corpus | present: 44 tasks, 34 exploration + 10 holdout (22.7%) |
+| Splits file | present: `bench/agent-splits-v3.json`, overlap refused by the loader |
+| Provider credential | **MISSING** — see below |
+
+## The runner
+
+```bash
+scripts/lab-wsl.sh --check
+```
+
+Preflight only: reports the host, its version, whether a provider credential exists, and
+whether the splits file is present. Exit 0 when a real run could start, 3 when something
+is missing, with the exact fix printed.
+
+```bash
+scripts/lab-wsl.sh bench agent-tasks --dry-run --split holdout
+```
+
+Validates corpus and splits and lists the selection **without any model call**. This
+works today, with no credential, and is the path to use while the backend is being set up.
+
+```bash
+scripts/lab-wsl.sh bench agent-tasks --task AT1 --reps 3 --budget-s 120 \
+    --evidence-dir .regulus/lab/at1
+```
+
+A real run. It spends model calls, so the preflight refuses to start it without a backend.
+
+## The missing step: a model backend
+
+No provider credential exists on this machine — checked in the WSL environment, the
+Windows environment, and opencode's auth locations. Nothing here can invent one. Two
+options, neither needing Administrator:
+
+**1. Interactive login, once.** Keeps a credential on this user account:
+
+```bash
+wsl -d Ubuntu -e bash -lc 'opencode auth login'
+```
+
+**2. A local OpenAI-compatible server, no cloud key.** Start it on the Windows host
+(LM Studio, `llama.cpp --server`, `ollama`) and add a provider to
+`~/.config/opencode/opencode.json` whose `baseURL` is the **Windows** host address.
+Inside WSL, `127.0.0.1` is WSL itself:
+
+```bash
+ip route show default | awk '{print $3}'   # the Windows host, from inside WSL
+```
+
+Then re-run `scripts/lab-wsl.sh --check` and expect exit 0.
+
+## The one change made outside this repository
+
+`opencode` lives in `~/.local/bin`, and the distro's login shell did not have it on
+`PATH`, so `scripts/regulus-wsl.sh` could not see it. `~/.profile` in the distro now
+carries one marked block:
+
+```
+# regulus-lab-path: opencode lives here; added by scripts/lab-wsl.sh (remove this line to revert)
+```
+
+Remove that block to revert; nothing else outside the repository was touched.
+
+## A defect found while wiring this, to fix before any experiment
+
+`regulus bench agent-tasks --split holdout` **does not filter by split.** The value is
+parsed (`internal/cli/bench_agent.go:82`), recorded in the outcomes and in the evidence
+manifest (`:227`, `:274`), and never used to select tasks: the dry-run prints
+`44 task(s)` for `--split holdout`.
+
+That matters more than a wrong count. Every outcome would be labelled `split=holdout`
+while exploration tasks had also run, which is exactly the overfitting the phase forbids —
+and the evidence would look correct while being mislabelled.
+
+It is the first step of F21.3, before any experiment runs. The fix belongs next to
+`applyBenchAgentTaskFilter` (`internal/cli/bench_agent.go:167`) and needs a test that
+`--split holdout` selects exactly the 10 holdout tasks.
+
+## Smoke-run protocol once a backend exists
+
+1. `scripts/lab-wsl.sh --check` → exit 0.
+2. `--dry-run` on the intended split → the selection is what was asked for.
+3. One task, `--reps 1`, tiny budget → confirm the outcome reports
+   `TokenSource=measured-host` and not `proxy`. If it says `proxy` or `unknown`, the host
+   did not report tokens and the run is not evidence.
+4. Only then `--reps 3` over the split, with `--evidence-dir` and the F21.1 baseline
+   protocol (`docs/quality-adjusted-performance-audit.md` §4).
