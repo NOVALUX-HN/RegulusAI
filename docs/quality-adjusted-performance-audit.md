@@ -62,10 +62,13 @@ and cost logic, not reproducibility.
 * **The macizo tasks are behaviour checks, not optimisation A/Bs.** They pin that the
   system still behaves; they do not measure whether recovery, knowledge or context
   changes improved anything. Building those is F21.3.
-* **There is no joint quality-and-cost metric yet.** `QualityPerKProxy` is quality per
-  proxy token and treats cost as reported-only. F21.2 owns the normalised
-  quality-adjusted metric, and routing it through `context.Evaluate` (F19.4) is what makes
-  a proxy-only saving `inconclusive` instead of an adoption.
+* **The joint quality-and-cost metric landed in F21.2**, after this audit:
+  `quality.Adjust` normalises a report per successful task (a total failure reports
+  *unknown*, never a free 0.0), and `quality.PromotionVerdict` routes the saving through
+  `context.Evaluate` (F19.4), which is the consumer that shipped without one. Every bench
+  saving is consequently `inconclusive` **by construction**: the suite prices tokens at
+  chars/4, so a measured provenance path would have to be built before bench data could
+  ever justify an adoption. That limitation is stated rather than papered over.
 
 ## 4. The baseline protocol F21.2–F21.4 must follow
 

@@ -267,3 +267,28 @@ func TestBenchCompareUsageAndMissing(t *testing.T) {
 		t.Fatalf("stderr = %q", errb2.String())
 	}
 }
+
+// bench compare must show the quality-adjusted rate and the promotion verdict, not just
+// the pass counts: F21.2 routes the saving through context.Evaluate, and an identical
+// pair has no saving to promote.
+func TestBenchCompareShowsQualityAdjusted(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base.json")
+	cand := filepath.Join(dir, "cand.json")
+	writeBenchReport(t, base, false)
+	writeBenchReport(t, cand, false)
+	c, out, _ := newCLI(nil)
+	if code := c.Run([]string{"bench", "compare", "--base", base, "--candidate", cand}); code != 0 {
+		t.Fatalf("compare exit = %d, want 0; output: %s", code, out.String())
+	}
+	for _, want := range []string{
+		"bench quality-adjusted: base=",
+		"bench quality-adjusted: candidate=",
+		"proxy tokens/passed",
+		"bench saving: reject — no saving",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("compare must show %q; output: %s", want, out.String())
+		}
+	}
+}

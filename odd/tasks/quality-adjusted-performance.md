@@ -99,3 +99,18 @@ Queda abierto y declarado: el baseline commiteado sigue siendo legacy y por eso 
 comparaciones ahora dicen INCONCLUSIVE (correcto, hay que regrabarlo); las tareas
 macizo son chequeos de comportamiento, no A/B de optimizaciones (eso es F21.3); y no
 hay métrica conjunta calidad-coste (F21.2, con `Evaluate` de F19.4 como consumidor).
+
+L4: F21.2 implementada. `quality.Adjust` normaliza por tarea exitosa — un fallo total
+reporta *unknown*, nunca un 0.0 que se lea como "gratis" — y `quality.PromotionVerdict`
+rutea el ahorro por `context.Evaluate` (F19.4), que era el consumidor que faltaba.
+
+La conclusión es incómoda y por eso vale: **todo ahorro de bench es inconclusivo por
+construcción**, porque la suite pricea tokens a chars/4 y `TokenProvenanceOf` sólo puede
+devolver `proxy` o `unknown`. Para que bench justificara una adopción haría falta una
+ruta de procedencia medida que todavía no existe. Queda escrito en el código y en el
+audit, no maquillado.
+
+Dos trampas pagadas: el adaptador no puede vivir en `bench` (bench → context →
+orchestrate → bench es ciclo; vive en `quality`, que ya importa bench), y mi primer
+fixture de regresión no regresaba porque `cand := base` comparte el array de tareas —
+la misma copia superficial que ya me había mordido con mapas.

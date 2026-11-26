@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"regulus-ai/internal/bench"
+	"regulus-ai/internal/quality"
 )
 
 // benchCmd implements `regulus bench ...`: the macizo self-benchmark
@@ -264,6 +266,7 @@ func (c CLI) benchCompareCmd(args []string) int {
 	base := fs.String("base", "", "baseline report path (required)")
 	cand := fs.String("candidate", "", "candidate report path (required)")
 	asJSON := fs.Bool("json", false, "print the comparison as JSON")
+	reversal := fs.String("reversal", "", "named way back for a promotion verdict, e.g. TE_TOOLSET=full")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -300,8 +303,31 @@ func (c CLI) benchCompareCmd(args []string) int {
 	}
 	fmt.Fprintf(c.Stdout, "bench cost: base proxy=%d vs candidate proxy=%d (delta=%+d, reported only, host tokens unknown)\n", cmp.BaseProxy, cmp.CandProxy, cmp.DeltaProxy)
 	fmt.Fprintf(c.Stdout, "bench quality per kproxy: base=%.2f vs candidate=%.2f\n", baseRep.QualityPerKProxy, candRep.QualityPerKProxy)
+	benchPrintQuality(c.Stdout, baseRep, candRep)
 	fmt.Fprintf(c.Stdout, "bench verdict: %s — %s\n", cmp.Verdict, cmp.Reason)
+	promotion, why := quality.PromotionVerdict("bench candidate", cmp, *reversal)
+	fmt.Fprintf(c.Stdout, "bench saving: %s — %s\n", promotion, why)
 	return benchCompareCode(cmp)
+}
+
+// benchPrintQuality normalises each side per successful task.
+//
+// A total failure has no per-success rate, and printing 0.0 would read as "free": the
+// unknown case says so instead.
+func benchPrintQuality(out io.Writer, base, cand bench.Report) {
+	b, c := quality.Adjust(base), quality.Adjust(cand)
+	if b.Known {
+		fmt.Fprintf(out, "bench quality-adjusted: base=%.1f proxy tokens/passed (%d/%d over %d reps)\n",
+			b.TokenPerPassed, b.Passed, b.Tasks, b.Reps)
+	} else {
+		fmt.Fprintf(out, "bench quality-adjusted: base unknown — %s\n", b.Reason)
+	}
+	if c.Known {
+		fmt.Fprintf(out, "bench quality-adjusted: candidate=%.1f proxy tokens/passed (%d/%d over %d reps)\n",
+			c.TokenPerPassed, c.Passed, c.Tasks, c.Reps)
+	} else {
+		fmt.Fprintf(out, "bench quality-adjusted: candidate unknown — %s\n", c.Reason)
+	}
 }
 
 // benchPassWord renders one side of the contrast table.
