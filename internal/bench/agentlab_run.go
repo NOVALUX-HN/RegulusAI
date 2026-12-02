@@ -79,7 +79,10 @@ func labChildEnv(extra []string) []string {
 		"LOCALAPPDATA", "APPDATA",
 		"SYSTEMROOT", "WINDIR", "COMSPEC",
 		"GOCACHE", "GOMODCACHE", "GOPATH", "GOENV",
-		"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOSUMDB",
+		"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOSUMDB", "GOTMPDIR",
+		// GOTMPDIR lets Windows lab runs point Go build temp at the
+		// sidecar (same pattern as scripts/test-windows.ps1) instead of
+		// %TEMP%, where fresh test PEs are blocked by policy.
 		"CI",
 		"LANG", "LC_ALL", "LC_CTYPE", "TZ",
 		"NO_PROXY", "no_proxy",

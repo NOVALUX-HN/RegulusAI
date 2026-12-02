@@ -294,6 +294,8 @@ func TestRunLabIsolatesWorkspaces(t *testing.T) {
 
 func TestRunLabJailsCheckEnv(t *testing.T) {
 	t.Setenv("LAB_TEST_SECRET_XYZ", "s3cr3t")
+	gotmp := t.TempDir()
+	t.Setenv("GOTMPDIR", gotmp)
 	task := AgentTask{
 		ID: "LABE", Title: "env jail", Lang: "shell",
 		Prompt:  "Nothing to do.",
@@ -312,6 +314,9 @@ func TestRunLabJailsCheckEnv(t *testing.T) {
 	// "Path", not "PATH"), so the presence check folds case.
 	if !strings.Contains(strings.ToUpper(joined), "\nPATH=") || !strings.Contains(joined, "\nFIXTURE_DIR=/w\n") {
 		t.Fatalf("allowlist must keep PATH and extras: %v", env)
+	}
+	if !strings.Contains(joined, "\nGOTMPDIR="+gotmp+"\n") {
+		t.Fatalf("allowlist must pass GOTMPDIR sidecar to the check: %v", env)
 	}
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "LAB_TEST_SECRET_XYZ=") {

@@ -138,3 +138,17 @@ causa externa (sin backend de modelos no hay runs medidos), T4 parcial (ciclo
 gobernado + rollback + veredicto verificados en WSL; promoción con evidencia medida
 y dashboard esperan a T3). El padre NO se cierra: cerrarlo sería mentir completitud.
 Queda Backlog con sus dos hijas pendientes y esta página como registro.
+
+L8: Backend desbloqueado el 2026-12-02. `opencode auth list` en WSL muestra Go+Console
+stored: el preflight miraba un `auth.json` que v2.2.5 ya no usa → falso MISSING.
+Corregido en `scripts/lab-wsl.sh` (detecta `auth list`, exit 0, "environment ready").
+Beam probado headless: `opencode-go/beam-contributor` respondió `beam-ok`, costo 0.
+Primeros runs medidos AT1x1: (a) vía WSL: el opencode de WSL es un symlink al `.exe`
+de Windows, el agente no ve el `/tmp` del lab → timeout; (b) lado Windows: el agente
+trabaja (6k in/775 out, procedencia measured-host por primera vez) pero el check
+compila `fixture.test.exe` en `%TEMP%` → SAC lo bloquea → infra, INCONCLUSIVE honesto.
+Fix: `GOTMPDIR` pasa la jaula de env del lab (`internal/bench/agentlab_run.go`
+allowlist + pin en `TestRunLabJailsCheckEnv`, verde en WSL 22s) para apuntar el build
+temp al sidecar, mismo patrón que `test-windows.ps1`. Límite del host: ningún `.exe`
+fresco corre acá (probado con binario scratch, Permission denied, borrado); el run
+medido completo espera opencode nativo Linux en WSL.
