@@ -69,8 +69,17 @@ foreach ($pkg in $pkgs) {
   }
   # Nota: los args van por splatting (@(...)): PowerShell parte
   # "-test.count=1" en "-test" + ".count=1" si se pasa directo.
-  $run = & $exe @('-test.count=1') 2>&1
-  $code = $LASTEXITCODE
+  # CWD = directorio del paquete: `go test` corre con CWD en el paquete y
+  # varios tests leen archivos relativos (protocol usa ..\.. como raíz).
+  # Correr desde la raíz del repo los rompe sin que el producto falle.
+  $pkgDir = Join-Path $root ($pkg -replace "regulus-ai/", "")
+  Push-Location $pkgDir
+  try {
+    $run = & $exe @('-test.count=1') 2>&1
+    $code = $LASTEXITCODE
+  } finally {
+    Pop-Location
+  }
   $text = ($run -join "`n")
   # Nota: si App Control bloquea el .exe, PowerShell lanza
   # NativeCommandFailed y $LASTEXITCODE queda con el valor viejo
