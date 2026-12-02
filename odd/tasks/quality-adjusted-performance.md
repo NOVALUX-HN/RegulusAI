@@ -152,3 +152,18 @@ allowlist + pin en `TestRunLabJailsCheckEnv`, verde en WSL 22s) para apuntar el 
 temp al sidecar, mismo patrón que `test-windows.ps1`. Límite del host: ningún `.exe`
 fresco corre acá (probado con binario scratch, Permission denied, borrado); el run
 medido completo espera opencode nativo Linux en WSL.
+
+L9: Cierre de la noche Beam (2026-12-02). Backend probado punta a punta del lado
+Windows: `opencode run --model opencode-go/beam-contributor` responde en 2s, costo 0.
+El fix GOTMPDIR funciona como diseñado: el check del lab compiló en el sidecar
+(`.../.regulus-test-cache/go-build.../b001/fixture.test.exe`, ya no en `%TEMP%`)
+pero SAC bloqueó ese binario igual — el sidecar cambia el path, no la reputación,
+y la lotería cayó del otro lado (ver `test-windows.ps1`: 52/54 pasan, este no).
+Del lado WSL: opencode nativo instalado (`~/.opencode/bin`, probado 2.4.3 y 2.2.5)
+con tu auth de Go transferida (Go+Console `stored`, symlink intacto), pero `run`
+se cuelga en todos los modos (default, `--standalone`, `--server` con password
+propia): el hijo `serve --stdio` levanta bien y responde URL, el padre lo espera
+110s sin logear nada. Deuda anotada, no bloqueo: el lab necesita o bien ese bug
+resuelto, o un host limpio/CI (vía push) donde los check-PEs corran. Mientras tanto
+todo intento queda INCONCLUSIVE honesto, nunca un falso PASS. Opción futura: que el
+runner acepte `OPENCODE_SERVER` para reusar un servicio ya levantado.
