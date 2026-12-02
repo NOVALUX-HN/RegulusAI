@@ -114,3 +114,27 @@ Dos trampas pagadas: el adaptador no puede vivir en `bench` (bench → context �
 orchestrate → bench es ciclo; vive en `quality`, que ya importa bench), y mi primer
 fixture de regresión no regresaba porque `cand := base` comparte el array de tareas —
 la misma copia superficial que ya me había mordido con mapas.
+
+L5: F21.3 verificada el 2026-12-02 sin poder correrse. `scripts/lab-wsl.sh --check` → host
+`opencode v2.2.5` presente, credential MISSING, exit 3. `lab-wsl.sh bench agent-tasks
+--dry-run --split holdout` → corpus válido (44 tareas, 10 holdout listadas), exit 0, cero
+model calls. Sin backend (`opencode auth login` o servidor OpenAI-compatible local)
+no hay runs medidos; la tarea queda bloqueada por causa externa, no por código.
+Regrabar baseline (`bench baseline --set --reps 3 --seed`) y la matriz baseline vs
+individual vs combinaciones esperan ese backend.
+
+L6: F21.4 auditada el 2026-12-02. El ciclo gobernado existe y está testeado:
+`Declare→Propose→Compare→Review→Approve→EnterCanary→Monitor→Promote/Rollback→Report`
+(`internal/evolve/governed.go`, `governed_eval.go`), rollback probado
+(`TestAdoptAndRollback`, `TestPromoteGovernedRollbackAtomic/Guards`), y
+`quality.PromotionVerdict` consume `context.Evaluate` (`internal/quality/efficiency.go:86-88`).
+Verde en WSL: `verify-wsl.sh -count=1 ./internal/evolve/ ./internal/quality/
+./internal/context/` → ok 0.150s/0.099s/0.017s. Dashboard gap-only queda audit-only:
+`internal/httpapi` no referencia `Governed*` ni `PromotionVerdict` (0 matches) y no hay
+brecha demostrada que justifique tocarlo. La promoción con evidencia medida espera a T3.
+
+L7: Estado honesto del padre NOV-133 al 2026-12-02: T1 Done, T2 Done, T3 bloqueada por
+causa externa (sin backend de modelos no hay runs medidos), T4 parcial (ciclo
+gobernado + rollback + veredicto verificados en WSL; promoción con evidencia medida
+y dashboard esperan a T3). El padre NO se cierra: cerrarlo sería mentir completitud.
+Queda Backlog con sus dos hijas pendientes y esta página como registro.
