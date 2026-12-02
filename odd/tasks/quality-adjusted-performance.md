@@ -167,3 +167,17 @@ propia): el hijo `serve --stdio` levanta bien y responde URL, el padre lo espera
 resuelto, o un host limpio/CI (vía push) donde los check-PEs corran. Mientras tanto
 todo intento queda INCONCLUSIVE honesto, nunca un falso PASS. Opción futura: que el
 runner acepte `OPENCODE_SERVER` para reusar un servicio ya levantado.
+
+L10: Primera evidencia medida real (2026-12-02, NOV-156 desbloqueado). Causa raíz del
+cuelgue: `opencode run` en foreground se queda esperando su propio `serve` sin
+logear nada; en background (o hijo con pipes, como lo lanza el lab) completa en
+segundos — reproducido 3/3 bg vs 0/N fg. Fix operativo: `scripts/regulus-wsl.sh`
+pone `$HOME/.opencode/bin` primero en el PATH interno (el symlink a Windows no ve
+el `/tmp` del lab). AT1x1 en WSL: **pass**, measured-host, in=993/out=384, 12s,
+record versionado en `.regulus/lab/at1-beam-wsl2` (manifest con git_head+sha256).
+Reps-3 en curso para la primera evidencia multi-repetición.
+
+L10b: Reps-3 verde el mismo día: 3/3 pass, seeds 20261114/15/16, todo measured-host
+(~1k in/~400 out por rep, 31s total), `.regulus/lab/at1-beam-wsl-reps3`. Primera
+evidencia multi-repetición de la fase: el mismo task pasa en TODAS las repeticiones
+(semántica RunN de F21.1). NOV-156 pasa de bloqueada a en curso con evidencia.

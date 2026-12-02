@@ -54,7 +54,12 @@ fi
 exec wsl.exe -d "$DISTRO" -e bash -lc '
 set -euo pipefail
 BIN_DIR="$HOME/.regulus/bin"
-export PATH="$HOME/.local/go/bin:$HOME/go/bin:$HOME/.local/node/bin:$BIN_DIR:$PATH"
+# Native Linux opencode first: ~/.local/bin/opencode is a symlink to the Windows
+# .exe, whose agent cannot see lab fixtures under WSL /tmp (and whose foreground
+# `run` hangs waiting for its own server in this environment). The native binary
+# ELF checks free of SAC and sees the same /tmp as regulus. Falls through to
+# $PATH (symlink included) when not installed.
+export PATH="$HOME/.local/go/bin:$HOME/go/bin:$HOME/.local/node/bin:$BIN_DIR:$HOME/.opencode/bin:$PATH"
 GO_VERSION="$1"; shift
 repo_root="$1"; shift
 

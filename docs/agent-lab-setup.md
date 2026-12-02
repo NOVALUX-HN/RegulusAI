@@ -21,7 +21,8 @@ preference; `docs/execution-backend.md` records the measurement behind it.
 | `opencode` (the only host verified as `measured-host`) | **present, v2.2.5**, at `~/.local/bin/opencode` |
 | Agent corpus | present: 44 tasks, 34 exploration + 10 holdout (22.7%) |
 | Splits file | present: `bench/agent-splits-v3.json`, overlap refused by the loader |
-| Provider credential | **MISSING** — see below |
+| Provider credential | **present**: OpenCode Go + Console `stored` (`opencode auth list`); the preflight reads that, not the old `auth.json` path |
+| Native Linux `opencode` | **present, v2.2.5**, at `~/.opencode/bin/opencode` — the lab resolves this first (see `scripts/regulus-wsl.sh` PATH): the `~/.local/bin` entry is a symlink to the Windows `.exe`, whose agent cannot see WSL `/tmp` fixtures |
 
 ## The runner
 
@@ -47,11 +48,14 @@ scripts/lab-wsl.sh bench agent-tasks --task AT1 --reps 3 --budget-s 120 \
 
 A real run. It spends model calls, so the preflight refuses to start it without a backend.
 
-## The missing step: a model backend
+## Backend status: present since 2026-12-02 (transferred, not invented)
 
-No provider credential exists on this machine — checked in the WSL environment, the
-Windows environment, and opencode's auth locations. Nothing here can invent one. Two
-options, neither needing Administrator:
+No provider credential existed in WSL, so the preflight refused every real run.
+The Windows `opencode` already held OpenCode Go + Console auth; it was transferred
+to the native WSL binary via `auth export` → 600-perm file outside the repo →
+`auth import` → file shredded, and `auth list` confirms both `stored`. If the
+credential ever lapses, either re-transfer or log in natively — two options,
+neither needing Administrator:
 
 **1. Interactive login, once.** Keeps a credential on this user account:
 
