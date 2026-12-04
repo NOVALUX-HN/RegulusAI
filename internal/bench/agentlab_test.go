@@ -325,6 +325,22 @@ func TestRunLabJailsCheckEnv(t *testing.T) {
 	}
 }
 
+func TestLabChildEnvKeepsToolchainC(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "1")
+	t.Setenv("CC", "gcc")
+	t.Setenv("CXX", "g++")
+	t.Setenv("CGO_CFLAGS", "-O2")
+	t.Setenv("CGO_CPPFLAGS", "-I/x")
+	t.Setenv("CGO_LDFLAGS", "-L/y")
+	env := labChildEnv(nil)
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	for _, want := range []string{"\nCGO_ENABLED=1\n", "\nCC=gcc\n", "\nCXX=g++\n", "\nCGO_CFLAGS=-O2\n", "\nCGO_CPPFLAGS=-I/x\n", "\nCGO_LDFLAGS=-L/y\n"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("toolchain C must reach the check, missing %q in %v", want, env)
+		}
+	}
+}
+
 func TestRunLabCancellation(t *testing.T) {
 	agent := mustLabAgent(t, "baseline")
 	block := &labFixAgent{sleep: 30 * time.Second}
