@@ -154,12 +154,12 @@ The evaluated fixture check can run jailed in Docker instead of on
 the bare host. The agent host itself still runs on bare metal (see
 the honest limit below); only the check moves into the container.
 
-Prerequisites (all three, on the Windows host):
+Prerequisites (on the Windows host):
 
-1. Docker Desktop installed and running.
-2. WSL integration enabled: Settings > Resources > WSL Integration
-   → the `Ubuntu` distro toggled on.
-3. The check image built locally (image name default
+1. Docker Desktop installed and running. The WSL-integration
+   checkbox is no longer required: the lab talks to the Windows
+   daemon directly (`docker.exe`) even with integration off.
+2. The check image built locally (image name default
    `regulus-lab-check:local`):
 
 ```bash
@@ -183,8 +183,22 @@ regulus bench lab matrix --tasks AT1,AT2 --agents baseline,anchored --container 
 and replay treat sandbox as experiment-defining: a bare run never
 reuses container evidence and vice versa. If the daemon is
 unreachable the run fails closed with `infra-error` telling you to
-start Docker Desktop and enable WSL integration — it never falls
+start Docker Desktop — it never falls
 back to bare silently.
+
+Under WSL the lab keeps mounts on the Windows filesystem: the
+container workdir is created under Windows Temp (resolved via
+`cmd.exe` `%TEMP%` plus `wslpath -u`) and `/mnt/<letter>/rest` is
+translated to `<LETTER>:/rest` for the Docker bind mount, because
+`//wsl$/...` mounts arrive empty while Windows paths work. The
+docker binary resolves as `REGULUS_DOCKER_BIN`, then `docker` on
+`PATH`, then the Windows `docker.exe` (via `cmd.exe where docker`
+plus `wslpath`); when nothing resolves the run reports
+`container daemon unreachable` with the Docker Desktop hint. Inside
+the container the check runs with `--user <uid>:<gid>`, `--network
+none`, cwd `/work`, `FIXTURE_DIR=/work`, Go caches under `/tmp`
+(`GOCACHE`, `GOMODCACHE`, `GOPATH`, `GOTMPDIR`, `HOME=/tmp`) and
+`GOTOOLCHAIN=local GOPROXY=off`.
 
 Honest limit: containerization covers the checks only. Host runs
 (the agent itself) still execute on bare metal until the egress

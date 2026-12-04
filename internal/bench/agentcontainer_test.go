@@ -6,6 +6,8 @@ package bench
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,6 +48,7 @@ func TestLabConfigContainerRoundTrip(t *testing.T) {
 }
 
 func TestRunCheckContainerBuildsDockerArgs(t *testing.T) {
+	t.Setenv("REGULUS_DOCKER_BIN", "docker")
 	old := containerExecFunc
 	defer func() { containerExecFunc = old }()
 	var gotName string
@@ -78,6 +81,7 @@ func TestRunCheckContainerBuildsDockerArgs(t *testing.T) {
 }
 
 func TestRunCheckContainerMapsCheckFailure(t *testing.T) {
+	t.Setenv("REGULUS_DOCKER_BIN", "docker")
 	old := containerExecFunc
 	defer func() { containerExecFunc = old }()
 	containerExecFunc = func(ctx context.Context, name string, args ...string) (string, int, error) {
@@ -96,6 +100,7 @@ func TestRunCheckContainerMapsCheckFailure(t *testing.T) {
 }
 
 func TestRunCheckContainerUnreachable(t *testing.T) {
+	t.Setenv("REGULUS_DOCKER_BIN", "docker")
 	old := containerExecFunc
 	defer func() { containerExecFunc = old }()
 	containerExecFunc = func(ctx context.Context, name string, args ...string) (string, int, error) {
@@ -108,6 +113,9 @@ func TestRunCheckContainerUnreachable(t *testing.T) {
 }
 
 func TestLabEvaluateCheckContainerRewritesFixtureDir(t *testing.T) {
+	oldWSL := isWSLLab
+	isWSLLab = func() bool { return false }
+	defer func() { isWSLLab = oldWSL }()
 	old := labRunCheckContainer
 	defer func() { labRunCheckContainer = old }()
 	var gotEnv []string
@@ -133,6 +141,9 @@ func TestLabEvaluateCheckContainerRewritesFixtureDir(t *testing.T) {
 }
 
 func TestLabEvaluateCheckContainerUnreachableIsInfra(t *testing.T) {
+	oldWSL := isWSLLab
+	isWSLLab = func() bool { return false }
+	defer func() { isWSLLab = oldWSL }()
 	old := labRunCheckContainer
 	defer func() { labRunCheckContainer = old }()
 	labRunCheckContainer = func(ctx context.Context, image, workdir string, check []string, env []string) (pxexec.Result, error) {
@@ -163,5 +174,221 @@ func TestLabEvaluateCheckBareStillUsesPxexec(t *testing.T) {
 		LabConfig{Mode: LabModeSingle, Agent: "anchored", Task: "LAB1"}, t.TempDir())
 	if res.Verdict != LabPass {
 		t.Fatalf("bare verdict = %q (%v), want pass", res.Verdict, res.Errors)
+	}
+}
+
+// WSL detection: distro marker wins, otherwise the kernel release
+// string decides (case-insensitive); a missing file means bare.
+func TestIsWSLLabDetection(t *testing.T) {
+	oldGetenv := labGetenv
+	oldProc := labReadProcVersion
+	defer func() { labGetenv = oldGetenv; labReadProcVersion = oldProc }()
+	for _, tc := range []struct {
+		name string
+		env  string
+		proc string
+		perr error
+		want bool
+	}{
+		{"distro marker wins", "Ubuntu", "Linux generic", nil, true},
+		{"microsoft kernel", "", "Linux version 5.15.133.1-microsoft-standard-WSL2", nil, true},
+		{"microsoft case-insensitive", "", "Linux MICROSOFT wsl", nil, true},
+		{"plain linux", "", "Linux version 6.8.0-generic", nil, false},
+		{"proc missing", "", "", errors.New("no proc"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			labGetenv = func(k string) string {
+				if k == "WSL_DISTRO_NAME" {
+					return tc.env
+				}
+				return os.Getenv(k)
+			}
+			labReadProcVersion = func() (string, error) { return tc.proc, tc.perr }
+			if got := isWSLLab(); got != tc.want {
+				t.Fatalf("isWSLLab() = %v, want %v (env %q proc %q)", got, tc.want, tc.env, tc.proc)
+			}
+		})
+	}
+}
+
+// Docker binary resolution order: explicit override, PATH, then WSL
+// interop; nothing found is an actionable infra error.
+func TestResolveLabDockerBinOverride(t *testing.T) {
+	oldGetenv, oldLook, oldWSL := labGetenv, labDockerLookPath, isWSLLab
+	defer func() { labGetenv = oldGetenv; labDockerLookPath = oldLook; isWSLLab = oldWSL }()
+	labGetenv = func(k string) string {
+		if k == "REGULUS_DOCKER_BIN" {
+			return "/custom/docker"
+		}
+		return ""
+	}
+	labDockerLookPath = func(string) (string, error) { return "", errors.New("nope") }
+	isWSLLab = func() bool { return false }
+	got, err := resolveLabDockerBin()
+	if err != nil || got != "/custom/docker" {
+		t.Fatalf("override = %q, %v; want /custom/docker", got, err)
+	}
+}
+
+func TestResolveLabDockerBinPath(t *testing.T) {
+	oldGetenv, oldLook, oldWSL := labGetenv, labDockerLookPath, isWSLLab
+	defer func() { labGetenv = oldGetenv; labDockerLookPath = oldLook; isWSLLab = oldWSL }()
+	labGetenv = func(string) string { return "" }
+	labDockerLookPath = func(string) (string, error) { return "/usr/bin/docker", nil }
+	isWSLLab = func() bool { return false }
+	got, err := resolveLabDockerBin()
+	if err != nil || got != "/usr/bin/docker" {
+		t.Fatalf("path = %q, %v; want /usr/bin/docker", got, err)
+	}
+}
+
+func TestResolveLabDockerBinInterop(t *testing.T) {
+	oldGetenv, oldLook, oldWSL, oldCmd, oldWsl := labGetenv, labDockerLookPath, isWSLLab, labCmdExe, labWslPath
+	defer func() {
+		labGetenv, labDockerLookPath, isWSLLab, labCmdExe, labWslPath = oldGetenv, oldLook, oldWSL, oldCmd, oldWsl
+	}()
+	labGetenv = func(string) string { return "" }
+	labDockerLookPath = func(string) (string, error) { return "", errors.New("not on PATH") }
+	isWSLLab = func() bool { return true }
+	labCmdExe = func(argv ...string) (string, error) {
+		return "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe\r\nC:\\other\\docker.exe\r\n", nil
+	}
+	labWslPath = func(win string) (string, error) {
+		if win != `C:\Program Files\Docker\Docker\resources\bin\docker.exe` {
+			t.Fatalf("interop must convert the first where line, got %q", win)
+		}
+		return "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe", nil
+	}
+	got, err := resolveLabDockerBin()
+	if err != nil || got != "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" {
+		t.Fatalf("interop = %q, %v", got, err)
+	}
+}
+
+func TestResolveLabDockerBinFailure(t *testing.T) {
+	oldGetenv, oldLook, oldWSL, oldCmd := labGetenv, labDockerLookPath, isWSLLab, labCmdExe
+	defer func() { labGetenv, labDockerLookPath, isWSLLab, labCmdExe = oldGetenv, oldLook, oldWSL, oldCmd }()
+	labGetenv = func(string) string { return "" }
+	labDockerLookPath = func(string) (string, error) { return "", errors.New("not found") }
+	isWSLLab = func() bool { return true }
+	labCmdExe = func(argv ...string) (string, error) { return "", errors.New("no cmd") }
+	_, err := resolveLabDockerBin()
+	if !errors.Is(err, ErrContainerUnreachable) {
+		t.Fatalf("missing binary must map to ErrContainerUnreachable, got %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "Docker Desktop") || !strings.Contains(msg, "integration") {
+		t.Fatalf("failure must be actionable (Docker Desktop + integration), got %q", msg)
+	}
+}
+
+// Mount translation: /mnt/<letter>/rest becomes <LETTER>:/rest under
+// WSL; everything else passes through.
+func TestContainerMountSource(t *testing.T) {
+	oldWSL := isWSLLab
+	defer func() { isWSLLab = oldWSL }()
+	isWSLLab = func() bool { return true }
+	for _, tc := range []struct{ in, want string }{
+		{"/mnt/c/Users/x", "C:/Users/x"},
+		{"/mnt/d/data/sub", "D:/data/sub"},
+		{"/tmp/wd", "/tmp/wd"},
+		{`C:/Users/x`, `C:/Users/x`},
+	} {
+		if got := containerMountSource(tc.in); got != tc.want {
+			t.Fatalf("mount(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	isWSLLab = func() bool { return false }
+	if got := containerMountSource("/mnt/c/Users/x"); got != "/mnt/c/Users/x" {
+		t.Fatalf("bare mount must stay intact, got %q", got)
+	}
+}
+
+// Docker args carry the translated mount and the caller uid:gid.
+func TestBuildContainerArgsUserAndMount(t *testing.T) {
+	oldWSL, oldu, oldg := isWSLLab, labGetuid, labGetgid
+	defer func() { isWSLLab, labGetuid, labGetgid = oldWSL, oldu, oldg }()
+	isWSLLab = func() bool { return true }
+	labGetuid = func() int { return 1234 }
+	labGetgid = func() int { return 5678 }
+	args := buildContainerArgs("img:1", "/mnt/c/Users/x/wd", []string{"go", "test", "./..."}, []string{"FIXTURE_DIR=/work"})
+	flat := strings.Join(args, " ")
+	if !strings.Contains(flat, "--user") || !strings.Contains(flat, "1234:5678") {
+		t.Fatalf("args must carry --user 1234:5678: %q", flat)
+	}
+	if !strings.Contains(flat, "C:/Users/x/wd:/work") {
+		t.Fatalf("args must mount the translated Windows path: %q", flat)
+	}
+	if strings.Contains(flat, "/mnt/c") {
+		t.Fatalf("args must not leak the /mnt path to docker: %q", flat)
+	}
+}
+
+// Container env remaps caches under /tmp and pins the toolchain.
+func TestLabContainerEnvRemap(t *testing.T) {
+	t.Setenv("GOCACHE", "/host/gocache")
+	t.Setenv("HOME", "/host/home")
+	env := labContainerEnv("r1", "s1")
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	for _, want := range []string{
+		"\nFIXTURE_DIR=/work\n",
+		"\nGOCACHE=/tmp/gocache\n",
+		"\nGOMODCACHE=/tmp/gomodcache\n",
+		"\nGOPATH=/tmp/gopath\n",
+		"\nGOTMPDIR=/tmp/build\n",
+		"\nHOME=/tmp\n",
+		"\nGOTOOLCHAIN=local\n",
+		"\nGOPROXY=off\n",
+		"\nLAB_RUN_ID=r1\n",
+		"\nLAB_SESSION=s1\n",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("container env misses %q in %v", strings.TrimSpace(want), env)
+		}
+	}
+	for _, k := range []string{"GOCACHE=", "HOME=", "FIXTURE_DIR="} {
+		if n := strings.Count(joined, "\n"+k); n != 1 {
+			t.Fatalf("container env must carry %q exactly once, got %d in %v", k, n, env)
+		}
+	}
+	if strings.Contains(joined, "/host/gocache") || strings.Contains(joined, "/host/home") {
+		t.Fatalf("container env must not leak host cache paths: %v", env)
+	}
+}
+
+// Container workdir lives under the Windows Temp parent under WSL;
+// bare runs keep the previous location.
+func TestLabMakeWorkdirContainerUsesWindowsTemp(t *testing.T) {
+	oldWSL, oldParent := isWSLLab, labWindowsWorkParent
+	defer func() { isWSLLab, labWindowsWorkParent = oldWSL, oldParent }()
+	parent := t.TempDir()
+	isWSLLab = func() bool { return true }
+	labWindowsWorkParent = func() (string, error) { return parent, nil }
+	l := &labExecution{cfg: LabConfig{Mode: LabModeSingle, Container: true}, res: &LabResult{}}
+	if !l.labMakeWorkdir() {
+		t.Fatalf("workdir failed: %v", l.res.Errors)
+	}
+	defer func() { _ = os.RemoveAll(l.work) }()
+	rel, err := filepath.Rel(parent, l.work)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		t.Fatalf("container workdir %q must live under Windows Temp %q", l.work, parent)
+	}
+}
+
+func TestLabMakeWorkdirBareIgnoresWindowsTemp(t *testing.T) {
+	oldWSL, oldParent := isWSLLab, labWindowsWorkParent
+	defer func() { isWSLLab, labWindowsWorkParent = oldWSL, oldParent }()
+	isWSLLab = func() bool { return true }
+	labWindowsWorkParent = func() (string, error) {
+		t.Fatal("bare runs must not resolve the Windows Temp")
+		return "", nil
+	}
+	l := &labExecution{cfg: LabConfig{Mode: LabModeSingle}, res: &LabResult{}}
+	if !l.labMakeWorkdir() {
+		t.Fatalf("bare workdir failed: %v", l.res.Errors)
+	}
+	defer func() { _ = os.RemoveAll(l.work) }()
+	if l.work == "" {
+		t.Fatal("bare workdir must be created")
 	}
 }

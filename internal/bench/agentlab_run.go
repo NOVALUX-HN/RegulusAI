@@ -276,10 +276,23 @@ func (l *labExecution) labEmitStarts() {
 }
 
 // labMakeWorkdir creates the isolated workspace (0700, removed after
-// the run). The caller installs the removal defer so early fixture
-// failures still clean up.
+// the run). Under WSL, container runs place it under the Windows
+// Temp directory so the Docker Desktop bind mount sees the same
+// files; bare runs keep the previous location. The caller installs
+// the removal defer so early fixture failures still clean up.
 func (l *labExecution) labMakeWorkdir() bool {
-	work, err := os.MkdirTemp("", "lab-work-")
+	dir := ""
+	if l.cfg.Container && isWSLLab() {
+		parent, perr := labWindowsWorkParent()
+		if perr != nil {
+			l.res.Verdict = LabInfraError
+			l.res.Errors = []string{"mktemp: " + perr.Error()}
+			finishLabCancelled(l.em, l.res, l.start, l.cfg, l.agent)
+			return false
+		}
+		dir = parent
+	}
+	work, err := os.MkdirTemp(dir, "lab-work-")
 	if err != nil {
 		l.res.Verdict = LabInfraError
 		l.res.Errors = []string{"mktemp: " + err.Error()}
@@ -421,12 +434,13 @@ func (l *labExecution) labEvaluateCheck() {
 		checkCtx := l.ctx
 		// Container checks reuse the same check context (same
 		// BudgetS/deadline): only the jail changes, never the budget.
-		// FIXTURE_DIR is rewritten to /work inside the container; the
-		// rest of the env keeps the labChildEnv shape.
+		// FIXTURE_DIR is rewritten to /work and the Go caches are
+		// remapped under /tmp inside the container; the rest of the
+		// env keeps the labChildEnv shape.
 		var res pxexec.Result
 		if l.cfg.Container {
 			cres, cerr := labRunCheckContainer(checkCtx, l.cfg.ContainerImage, l.work, l.task.Check,
-				labChildEnv([]string{"FIXTURE_DIR=/work", "LAB_RUN_ID=" + l.runID, "LAB_SESSION=" + l.session}))
+				labContainerEnv(l.runID, l.session))
 			if cerr != nil {
 				l.res.Verdict = LabInfraError
 				l.res.Errors = append(l.res.Errors, "container check unavailable ("+cerr.Error()+"): start Docker Desktop and enable WSL integration")
