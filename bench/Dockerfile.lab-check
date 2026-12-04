@@ -1,0 +1,20 @@
+# Agent Lab check image: jailed runner for fixture checks
+# (go/node/python3/bash). The Lab mounts only the workdir at /work
+# with --network none, so the image must carry every check toolchain.
+FROM golang:1.27-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Debian stable pins majors: bookworm ships nodejs 18.x and
+# python 3.11.x. The explicit 18.* / 3.11.* pins keep the major
+# while tracking stable patch releases.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        "nodejs=18.*" \
+        "python3=3.11*" \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+
+# Smoke check: every corpus check language must resolve.
+RUN go version && node --version && python3 --version && bash --version | head -n 1

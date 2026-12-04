@@ -15,31 +15,35 @@ import (
 // labOptions carries the parsed Lab selection: shared by run, flow
 // and compare (compare takes agents, the others take agent).
 type labOptions struct {
-	mode        string
-	agent       string
-	agents      string
-	task        string
-	host        string
-	hostVersion string
-	model       string
-	budget      int
-	seed        int64
-	retries     int
-	variant     string
-	config      string
-	export      string
-	evidenceDir string
-	resume      bool
-	hasSeed     bool
-	hasBudget   bool
-	hasRetries  bool
-	hasVariant  bool
-	hasHost     bool
-	hasModel    bool
-	hasHostVer  bool
-	hasAgent    bool
-	hasAgents   bool
-	hasTask     bool
+	mode              string
+	agent             string
+	agents            string
+	task              string
+	host              string
+	hostVersion       string
+	model             string
+	budget            int
+	seed              int64
+	retries           int
+	variant           string
+	config            string
+	export            string
+	evidenceDir       string
+	resume            bool
+	container         bool
+	containerImage    string
+	hasSeed           bool
+	hasBudget         bool
+	hasRetries        bool
+	hasVariant        bool
+	hasHost           bool
+	hasModel          bool
+	hasHostVer        bool
+	hasAgent          bool
+	hasAgents         bool
+	hasTask           bool
+	hasContainer      bool
+	hasContainerImage bool
 }
 
 // BenchLabCmd routes `regulus bench lab ...`. Moved from
@@ -74,7 +78,7 @@ func (io IO) BenchLabCmd(args []string) int {
 }
 
 func labUsage() string {
-	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] [--resume] | regulus bench lab report --evidence-dir <dir> | regulus bench lab matrix --tasks <t1,t2> --agents <a,b> [--model M] [--seed N] [--retries N] [--budget-s N] [--variant V] [--host H] [--evidence-parent DIR] [--resume]"
+	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] [--container] [--container-image IMG] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] [--container] [--container-image IMG] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] [--resume] [--container] [--container-image IMG] | regulus bench lab report --evidence-dir <dir> | regulus bench lab matrix --tasks <t1,t2> --agents <a,b> [--model M] [--seed N] [--retries N] [--budget-s N] [--variant V] [--host H] [--evidence-parent DIR] [--resume]"
 }
 
 // BenchLabAgentsCmd implements `regulus bench lab agents`.
@@ -131,6 +135,8 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 	export := fs.String("export", "", "write the executed configuration as replayable JSON")
 	evidenceDir := fs.String("evidence-dir", "", "write Lab evidence (config + outcomes + reports) to this directory")
 	resume := fs.Bool("resume", false, "skip execution when evidence-dir already holds matching evaluable evidence (reruns inconclusive or mismatched dirs)")
+	container := fs.Bool("container", false, "run the fixture check jailed in Docker (image from --container-image)")
+	containerImage := fs.String("container-image", "", "check image for --container (default "+bench.DefaultLabCheckImage+")")
 	if err := fs.Parse(args); err != nil {
 		return labOptions{}, 2, false
 	}
@@ -143,7 +149,7 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 		host: *host, hostVersion: *hostVersion, model: *model,
 		budget: *budget, seed: *seed, retries: *retries, variant: *variant,
 		config: *config, export: *export, evidenceDir: *evidenceDir,
-		resume: *resume,
+		resume: *resume, container: *container, containerImage: *containerImage,
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -167,6 +173,10 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 			opts.hasAgents = true
 		case "task":
 			opts.hasTask = true
+		case "container":
+			opts.hasContainer = true
+		case "container-image":
+			opts.hasContainerImage = true
 		}
 	})
 	return opts, 0, true
@@ -177,8 +187,9 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 func resolveBenchLabConfig(opts labOptions, corpus []bench.AgentTask, splits bench.AgentSplits, stderr io.Writer) (bench.LabConfig, int, bool) {
 	if opts.config != "" {
 		if opts.hasAgent || opts.hasAgents || opts.hasTask || opts.hasHost || opts.hasModel ||
-			opts.hasHostVer || opts.hasBudget || opts.hasSeed || opts.hasRetries || opts.hasVariant {
-			fmt.Fprintln(stderr, "bench lab: --config replays exactly, drop selection flags (--agent/--agents/--task/--host/--model/--host-version/--budget-s/--seed/--retries/--variant)")
+			opts.hasHostVer || opts.hasBudget || opts.hasSeed || opts.hasRetries || opts.hasVariant ||
+			opts.hasContainer || opts.hasContainerImage {
+			fmt.Fprintln(stderr, "bench lab: --config replays exactly, drop selection flags (--agent/--agents/--task/--host/--model/--host-version/--budget-s/--seed/--retries/--variant/--container/--container-image)")
 			return bench.LabConfig{}, 2, false
 		}
 		cfg, err := bench.LoadLabConfig(opts.config, corpus)
@@ -193,7 +204,11 @@ func resolveBenchLabConfig(opts labOptions, corpus []bench.AgentTask, splits ben
 		return cfg, 0, true
 	}
 	cfg := bench.LabConfig{Mode: opts.mode, Task: opts.task, Host: opts.host,
-		Model: opts.model, BudgetS: opts.budget, Retries: opts.retries, Variant: opts.variant}
+		Model: opts.model, BudgetS: opts.budget, Retries: opts.retries, Variant: opts.variant,
+		Container: opts.container, ContainerImage: opts.containerImage}
+	if cfg.Container && cfg.ContainerImage == "" {
+		cfg.ContainerImage = bench.DefaultLabCheckImage
+	}
 	if opts.hasSeed {
 		cfg.Seed = opts.seed
 	} else {
@@ -324,7 +339,8 @@ func labEvidenceMatches(stored, cfg bench.LabConfig) bool {
 		stored.Agent != cfg.Agent || stored.Host != cfg.Host ||
 		stored.Model != cfg.Model || stored.BudgetS != cfg.BudgetS ||
 		stored.Seed != cfg.Seed || stored.Retries != cfg.Retries ||
-		stored.Variant != cfg.Variant || stored.SuiteVersion != bench.AgentSuiteVersion {
+		stored.Variant != cfg.Variant || stored.SuiteVersion != bench.AgentSuiteVersion ||
+		stored.Container != cfg.Container || stored.ContainerImage != cfg.ContainerImage {
 		return false
 	}
 	if len(stored.Agents) != len(cfg.Agents) {

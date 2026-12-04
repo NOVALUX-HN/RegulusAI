@@ -31,6 +31,12 @@ import (
 // closed instead of comparing across shapes.
 const LabVersion = "agent-lab-v1"
 
+// DefaultLabCheckImage is the local check image used when --container
+// runs without an explicit --container-image. Built from
+// bench/Dockerfile.lab-check; it carries the corpus toolchains
+// (go/node/python3/bash) so jailed checks run hermetically.
+const DefaultLabCheckImage = "regulus-lab-check:local"
+
 // Lab verdicts. Only pass/fail/timeout come from an evaluated
 // attempt; infra-error, inconclusive and not-run never pass.
 const (
@@ -128,18 +134,20 @@ func FindLabAgent(id string) (LabAgent, bool) {
 // runs it exactly (selection flags are refused alongside --config so
 // a replay cannot silently differ).
 type LabConfig struct {
-	LabVersion   string   `json:"lab_version"`
-	SuiteVersion string   `json:"suite_version"`
-	Mode         string   `json:"mode"`
-	Agent        string   `json:"agent,omitempty"`
-	Agents       []string `json:"agents,omitempty"`
-	Task         string   `json:"task"`
-	Host         string   `json:"host,omitempty"`
-	Model        string   `json:"model,omitempty"`
-	BudgetS      int      `json:"budget_s,omitempty"`
-	Seed         int64    `json:"seed,omitempty"`
-	Retries      int      `json:"retries,omitempty"`
-	Variant      string   `json:"variant,omitempty"`
+	LabVersion     string   `json:"lab_version"`
+	SuiteVersion   string   `json:"suite_version"`
+	Mode           string   `json:"mode"`
+	Agent          string   `json:"agent,omitempty"`
+	Agents         []string `json:"agents,omitempty"`
+	Task           string   `json:"task"`
+	Host           string   `json:"host,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	BudgetS        int      `json:"budget_s,omitempty"`
+	Seed           int64    `json:"seed,omitempty"`
+	Retries        int      `json:"retries,omitempty"`
+	Variant        string   `json:"variant,omitempty"`
+	Container      bool     `json:"container,omitempty"`
+	ContainerImage string   `json:"container_image,omitempty"`
 }
 
 // LabModes are the closed mode vocabulary.
@@ -200,6 +208,9 @@ func ValidateLabConfig(cfg LabConfig, corpus []AgentTask) error {
 	}
 	if !found {
 		return fmt.Errorf("agent lab: unknown task %q", cfg.Task)
+	}
+	if cfg.Container && strings.TrimSpace(cfg.ContainerImage) == "" {
+		return fmt.Errorf("agent lab: --container needs --container-image (default %q)", DefaultLabCheckImage)
 	}
 	if cfg.BudgetS < 0 {
 		return fmt.Errorf("agent lab: --budget-s must not be negative")

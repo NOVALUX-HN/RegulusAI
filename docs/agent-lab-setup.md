@@ -147,3 +147,46 @@ everything runs again. Stdout carries one summary line per task
 (`matrix <TASK>: exit <N>`); the exit is 0 when every task exits 0
 and 1 when any task exits non-zero. Empty `--tasks` or an unknown
 flag exits 2, as does an unknown task id.
+
+## Containerized checks (Docker)
+
+The evaluated fixture check can run jailed in Docker instead of on
+the bare host. The agent host itself still runs on bare metal (see
+the honest limit below); only the check moves into the container.
+
+Prerequisites (all three, on the Windows host):
+
+1. Docker Desktop installed and running.
+2. WSL integration enabled: Settings > Resources > WSL Integration
+   → the `Ubuntu` distro toggled on.
+3. The check image built locally (image name default
+   `regulus-lab-check:local`):
+
+```bash
+wsl -d Ubuntu -e bash -lc 'cd "/mnt/c/Users/Andragon/Documents/GitHub/Regulus AI" && docker build -f bench/Dockerfile.lab-check -t regulus-lab-check:local .'```
+
+The image is `golang:1.27-bookworm` plus `nodejs` and `python3`
+(major-pinned by the bookworm suite), so it runs every corpus check
+language: `go`, `node`, `python3` and `bash`.
+
+Flags (on `run`, `compare`, `flow`, and `matrix` which forwards them
+verbatim to each `compare`):
+
+```bash
+regulus bench lab run --agent baseline --task AT1 --container
+regulus bench lab run --agent baseline --task AT1 --container --container-image regulus-lab-check:local
+regulus bench lab matrix --tasks AT1,AT2 --agents baseline,anchored --container --evidence-parent .regulus/lab/matrix-c1 --resume
+```
+
+`--container` without `--container-image` defaults to
+`regulus-lab-check:local`. The config records both fields, so resume
+and replay treat sandbox as experiment-defining: a bare run never
+reuses container evidence and vice versa. If the daemon is
+unreachable the run fails closed with `infra-error` telling you to
+start Docker Desktop and enable WSL integration — it never falls
+back to bare silently.
+
+Honest limit: containerization covers the checks only. Host runs
+(the agent itself) still execute on bare metal until the egress
+story lands; a containerized check does not yet mean a fully
+sandboxed experiment.

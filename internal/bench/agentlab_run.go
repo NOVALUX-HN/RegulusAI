@@ -419,7 +419,24 @@ func (l *labExecution) labEvaluateCheck() {
 	}
 	if l.res.Verdict == "" {
 		checkCtx := l.ctx
-		res := pxexec.Run(checkCtx, pxexec.Spec{Name: l.task.Check[0], Args: l.task.Check[1:], Dir: l.work, EnvMode: "exact", Env: labChildEnv([]string{"FIXTURE_DIR=" + l.work, "LAB_RUN_ID=" + l.runID, "LAB_SESSION=" + l.session})})
+		// Container checks reuse the same check context (same
+		// BudgetS/deadline): only the jail changes, never the budget.
+		// FIXTURE_DIR is rewritten to /work inside the container; the
+		// rest of the env keeps the labChildEnv shape.
+		var res pxexec.Result
+		if l.cfg.Container {
+			cres, cerr := labRunCheckContainer(checkCtx, l.cfg.ContainerImage, l.work, l.task.Check,
+				labChildEnv([]string{"FIXTURE_DIR=/work", "LAB_RUN_ID=" + l.runID, "LAB_SESSION=" + l.session}))
+			if cerr != nil {
+				l.res.Verdict = LabInfraError
+				l.res.Errors = append(l.res.Errors, "container check unavailable ("+cerr.Error()+"): start Docker Desktop and enable WSL integration")
+				l.oc = oc
+				return
+			}
+			res = cres
+		} else {
+			res = pxexec.Run(checkCtx, pxexec.Spec{Name: l.task.Check[0], Args: l.task.Check[1:], Dir: l.work, EnvMode: "exact", Env: labChildEnv([]string{"FIXTURE_DIR=" + l.work, "LAB_RUN_ID=" + l.runID, "LAB_SESSION=" + l.session})})
+		}
 		detail := strings.TrimSpace(res.Combined)
 		if len(detail) > labDetailCap {
 			detail = detail[:labDetailCap]

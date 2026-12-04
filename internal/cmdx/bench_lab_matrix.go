@@ -21,7 +21,7 @@ import (
 
 // labMatrixUsage documents the matrix subcommand.
 func labMatrixUsage() string {
-	return "usage: regulus bench lab matrix --tasks <t1,t2> --agents <a,b> [--model M] [--seed N] [--retries N] [--budget-s N] [--variant V] [--host H] [--evidence-parent DIR] [--resume]"
+	return "usage: regulus bench lab matrix --tasks <t1,t2> --agents <a,b> [--model M] [--seed N] [--retries N] [--budget-s N] [--variant V] [--host H] [--evidence-parent DIR] [--resume] [--container] [--container-image IMG]"
 }
 
 // BenchLabMatrixCmd implements `regulus bench lab matrix`.
@@ -42,6 +42,8 @@ func (io IO) BenchLabMatrixCmd(args []string) int {
 	host := fs.String("host", "", "headless host override (default: the agent registry host)")
 	evidenceParent := fs.String("evidence-parent", "", "parent directory holding one <TASK> evidence dir per task")
 	resume := fs.Bool("resume", false, "skip tasks whose evidence dir already holds matching evaluable evidence")
+	container := fs.Bool("container", false, "run the fixture check jailed in Docker (image from --container-image)")
+	containerImage := fs.String("container-image", "", "check image for --container")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -108,6 +110,12 @@ func (io IO) BenchLabMatrixCmd(args []string) int {
 		}
 		if *resume {
 			cargs = append(cargs, "--resume")
+		}
+		if *container {
+			cargs = append(cargs, "--container")
+		}
+		if *containerImage != "" {
+			cargs = append(cargs, "--container-image", *containerImage)
 		}
 		code := io.BenchLabCompareCmd(cargs)
 		fmt.Fprintf(io.Stdout, "matrix %s: exit %d\n", id, code)
