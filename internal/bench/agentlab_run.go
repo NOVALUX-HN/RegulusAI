@@ -25,6 +25,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -282,7 +283,7 @@ func (l *labExecution) labEmitStarts() {
 // the removal defer so early fixture failures still clean up.
 func (l *labExecution) labMakeWorkdir() bool {
 	dir := ""
-	if l.cfg.Container && isWSLLab() {
+	if (l.cfg.Container || l.cfg.ContainerHost) && isWSLLab() {
 		parent, perr := labWindowsWorkParent()
 		if perr != nil {
 			l.res.Verdict = LabInfraError
@@ -369,15 +370,21 @@ func (l *labExecution) labDescribeRun() {
 	l.testSnap = snapshotTestFiles(l.work, l.task.Files)
 }
 
-// labRunHost runs the agent with budget and retries. A mid-run
-// cancel yields not-run; timeout and infra verdicts continue to the
-// evaluation stage.
+// labRunHost runs the agent with budget and retries. With
+// cfg.ContainerHost the host itself runs jailed in Docker (same image
+// as container checks); otherwise the injected bare runner runs
+// untouched. A mid-run cancel yields not-run; timeout and infra
+// verdicts continue to the evaluation stage.
 func (l *labExecution) labRunHost() bool {
+	runner := l.runner
+	if l.cfg.ContainerHost {
+		runner = ContainerHostRunner{Image: l.cfg.ContainerImage, RunID: l.runID, Session: l.session}
+	}
 	attempts := 0
 	for {
 		attempts++
 		tctx, cancel := context.WithTimeout(l.ctx, time.Duration(l.budget)*time.Second)
-		l.raw, l.usage, l.runErr = l.runner.Run(tctx, l.work, l.instructions, l.cfg.Model)
+		l.raw, l.usage, l.runErr = runner.Run(tctx, l.work, l.instructions, l.cfg.Model)
 		cancel()
 		if l.runErr == nil {
 			break
@@ -400,7 +407,11 @@ func (l *labExecution) labRunHost() bool {
 			continue
 		}
 		l.res.Verdict = LabInfraError
-		l.res.Errors = append(l.res.Errors, "host infra: "+l.runErr.Error())
+		if errors.Is(l.runErr, ErrContainerUnreachable) {
+			l.res.Errors = append(l.res.Errors, "container host unavailable ("+l.runErr.Error()+"): start Docker Desktop and enable WSL integration")
+		} else {
+			l.res.Errors = append(l.res.Errors, "host infra: "+l.runErr.Error())
+		}
 		break
 	}
 	return true

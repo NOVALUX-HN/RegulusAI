@@ -148,6 +148,7 @@ type LabConfig struct {
 	Variant        string   `json:"variant,omitempty"`
 	Container      bool     `json:"container,omitempty"`
 	ContainerImage string   `json:"container_image,omitempty"`
+	ContainerHost  bool     `json:"container_host,omitempty"`
 }
 
 // LabModes are the closed mode vocabulary.
@@ -211,6 +212,9 @@ func ValidateLabConfig(cfg LabConfig, corpus []AgentTask) error {
 	}
 	if cfg.Container && strings.TrimSpace(cfg.ContainerImage) == "" {
 		return fmt.Errorf("agent lab: --container needs --container-image (default %q)", DefaultLabCheckImage)
+	}
+	if cfg.ContainerHost && strings.TrimSpace(cfg.ContainerImage) == "" {
+		return fmt.Errorf("agent lab: --container-host needs --container-image (default %q)", DefaultLabCheckImage)
 	}
 	if cfg.BudgetS < 0 {
 		return fmt.Errorf("agent lab: --budget-s must not be negative")

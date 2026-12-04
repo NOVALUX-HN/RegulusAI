@@ -204,3 +204,10 @@ Honest limit: containerization covers the checks only. Host runs
 (the agent itself) still execute on bare metal until the egress
 story lands; a containerized check does not yet mean a fully
 sandboxed experiment.
+
+## Nuevos subcomandos (dic 2026)
+
+* `bench lab matrix --tasks <t1,t2> --agents <a,b> [--evidence-parent DIR] [--resume] [--container] [--container-image IMG] [--container-host]`: corre una matriz por task con evidence-dir por task; con `--resume` salta lo ya probado.
+* `bench lab ralph --tasks <t1,t2> --agents <a,b> [--promise agent:<id>|evaluable] [--max-iters N]`: reitera hasta la promise o agota intentos; reanudable vía `--resume`.
+* `bench lab promote --evidence-parent <dir> --holdout-tasks <t1,t2> --agents <a,b> [--min-holdout-pass N]`: evalúa la barra de promoción (T4) sobre evidencia guardada; exit 0 PASS, 1 FAIL.
+* `--container-host`: corre el headless host en Docker (auth vía `REGULUS_LAB_AUTH_MOUNT`, montado read-only); sin daemon → `LabInfraError` accionable, nunca fallback silencioso. Red del host abierta a propósito: el egress allowlist es trabajo futuro.

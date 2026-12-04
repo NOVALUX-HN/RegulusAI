@@ -175,6 +175,38 @@ func TestBenchLabMatrixWithoutResumeRunsAll(t *testing.T) {
 	}
 }
 
+func TestBenchLabMatrixContainerHostPropagated(t *testing.T) {
+	dir := t.TempDir()
+	repoSplits(t)
+	parent := dir + "/matrix-ev"
+	cmp := bench.LabComparison{
+		TaskID: "AT1", Split: "exploration",
+		Results:   []bench.LabResult{cmpResult("baseline", bench.LabPass), cmpResult("anchored", bench.LabFail)},
+		Evaluable: 2, Winner: "baseline", Reason: "best rank",
+	}
+	var gotHost bool
+	oldCmp := benchLabCompareFunc
+	benchLabCompareFunc = func(_ context.Context, _ []bench.LabContestant, _ bench.AgentTask, _ string, cfg bench.LabConfig, _ string) (bench.LabComparison, error) {
+		gotHost = cfg.ContainerHost
+		return cmp, nil
+	}
+	defer func() { benchLabCompareFunc = oldCmp }()
+	oldResolve, oldProbe := benchLabResolveRunner, benchLabProbeFunc
+	benchLabResolveRunner = func(host string) (bench.HeadlessAgent, string, int, bool) {
+		return stubLabRunner{}, "", 0, true
+	}
+	benchLabProbeFunc = func() string { return "pv" }
+	defer func() { benchLabResolveRunner, benchLabProbeFunc = oldResolve, oldProbe }()
+	io, _, _ := labTestIO(dir)
+	args := []string{"--tasks", "AT1", "--agents", "baseline,anchored", "--evidence-parent", parent, "--container-host"}
+	if code := io.BenchLabMatrixCmd(args); code != 0 {
+		t.Fatalf("matrix exit = %d, want 0", code)
+	}
+	if !gotHost {
+		t.Fatal("matrix must forward --container-host to each compare")
+	}
+}
+
 func TestBenchLabUsagePreservesExisting(t *testing.T) {
 	got := labUsage()
 	for _, want := range []string{
