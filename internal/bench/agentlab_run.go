@@ -80,6 +80,12 @@ func labChildEnv(extra []string) []string {
 		"SYSTEMROOT", "WINDIR", "COMSPEC",
 		"GOCACHE", "GOMODCACHE", "GOPATH", "GOENV",
 		"GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOSUMDB", "GOTMPDIR",
+		// CGO_ENABLED/CC/CXX (+flags) let race/detector checks use the
+		// host C toolchain (e.g. AT31 `go test -race`); without them a
+		// missing-toolchain failure looks like a product failure.
+		// Requires gcc (or equivalent) installed where checks run.
+		"CGO_ENABLED", "CC", "CXX",
+		"CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_LDFLAGS",
 		// GOTMPDIR lets Windows lab runs point Go build temp at the
 		// sidecar (same pattern as scripts/test-windows.ps1) instead of
 		// %TEMP%, where fresh test PEs are blocked by policy.
@@ -528,7 +534,36 @@ func RunLab(ctx context.Context, runner HeadlessAgent, agent LabAgent, task Agen
 	}
 	l.labEvaluateCheck()
 	l.labFinishRun()
+	sweepStrayFixtures(l.root, l.task.Files)
 	return res
+}
+
+// sweepStrayFixtures removes repo-root copies of task fixtures: some
+// hosts resolve relative paths against their startup directory instead
+// of the child workdir, so a run can leak files like count.sh next to
+// the repository instead of inside the isolated workspace. Only
+// byte-identical copies are removed (a user file that merely shares a
+// name but not the content is never touched); names with separators
+// are refused so the sweep can never escape root. Best effort: the
+// workspace removal right above stays the authoritative cleanup.
+func sweepStrayFixtures(root string, files map[string]string) []string {
+	if root == "" || len(files) == 0 {
+		return nil
+	}
+	var removed []string
+	for name, body := range files {
+		if name == "" || name != filepath.Base(name) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil || string(raw) != body {
+			continue
+		}
+		if err := os.Remove(filepath.Join(root, name)); err == nil {
+			removed = append(removed, name)
+		}
+	}
+	return removed
 }
 
 // finishLabCancelled closes an infra-early run with terminal failed
