@@ -448,9 +448,21 @@ func (l *labExecution) labEvaluateCheck() {
 	l.oc = oc
 }
 
+// labNoTokensHint is appended to Errors when a timeout/infra verdict
+// closes without any host token: the raw budget/infra message hides a
+// possible backend rate limit or outage, so point at the host logs
+// (e.g. opencode.log for RateLimit) instead of changing the verdict.
+const labNoTokensHint = "no tokens received from host (possible backend rate limit or outage; check host logs, e.g. opencode.log for RateLimit)"
+
 // labFinishRun attributes changes, closes the outcome, emits the
 // terminal events and replays the timeline.
 func (l *labExecution) labFinishRun() {
+	// Honesty hint only: verdict, exits and classification stay
+	// untouched; a timeout/infra with zero tokens gets one more
+	// error line so the report says where to look.
+	if (l.res.Verdict == LabTimeout || l.res.Verdict == LabInfraError) && l.res.TokensIn+l.res.TokensOut == 0 {
+		l.res.Errors = append(l.res.Errors, labNoTokensHint)
+	}
 	changed, deleted := labChangedFiles(l.work, l.task.Files)
 	l.res.ChangedFiles, l.res.DeletedFiles = changed, deleted
 	oc := l.oc
