@@ -128,3 +128,22 @@ So before any matrix or resume:
    host runs, no new model calls. Inconclusive (timeout/infra) or
    mismatched dirs always rerun. Never mix models silently: a resume with
    a different `--model` is a new experiment, not the same matrix.
+
+## Native matrix without bash loops (2026-12-04)
+
+Run a resumable per-task matrix natively; no bash `for` loop needed:
+
+```bash
+regulus bench lab matrix --tasks AT1,AT2 --agents baseline,anchored \
+    --evidence-parent .regulus/lab/matrix-01 --resume
+```
+
+Each task reuses the `compare` path with
+`--evidence-dir <parent>/<TASK>` (here `.regulus/lab/matrix-01/AT1`,
+`.../AT2`). `--resume` propagates verbatim: tasks whose evidence dir
+already holds matching evaluable evidence print `skipped (resume)` and
+are not re-executed. Without `--evidence-parent` and `--resume`
+everything runs again. Stdout carries one summary line per task
+(`matrix <TASK>: exit <N>`); the exit is 0 when every task exits 0
+and 1 when any task exits non-zero. Empty `--tasks` or an unknown
+flag exits 2, as does an unknown task id.

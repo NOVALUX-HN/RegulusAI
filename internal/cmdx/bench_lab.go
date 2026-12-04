@@ -64,6 +64,8 @@ func (io IO) BenchLabCmd(args []string) int {
 		return io.BenchLabRunCmd(bench.LabModeFlow, args[1:])
 	case "report":
 		return io.BenchLabReportCmd(args[1:])
+	case "matrix":
+		return io.BenchLabMatrixCmd(args[1:])
 	default:
 		fmt.Fprintf(io.Stderr, "bench lab: unknown subcommand %q\n", args[0])
 		fmt.Fprintln(io.Stderr, labUsage())
@@ -72,7 +74,7 @@ func (io IO) BenchLabCmd(args []string) int {
 }
 
 func labUsage() string {
-	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] [--resume] | regulus bench lab report --evidence-dir <dir>"
+	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] [--resume] | regulus bench lab report --evidence-dir <dir> | regulus bench lab matrix --tasks <t1,t2> --agents <a,b> [--model M] [--seed N] [--retries N] [--budget-s N] [--variant V] [--host H] [--evidence-parent DIR] [--resume]"
 }
 
 // BenchLabAgentsCmd implements `regulus bench lab agents`.
