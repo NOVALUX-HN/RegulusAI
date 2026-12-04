@@ -29,6 +29,7 @@ type labOptions struct {
 	config      string
 	export      string
 	evidenceDir string
+	resume      bool
 	hasSeed     bool
 	hasBudget   bool
 	hasRetries  bool
@@ -71,7 +72,7 @@ func (io IO) BenchLabCmd(args []string) int {
 }
 
 func labUsage() string {
-	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] | regulus bench lab report --evidence-dir <dir>"
+	return "usage: regulus bench lab agents [--json] | regulus bench lab run --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab compare --agents <a,b> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--config F] [--export F] [--evidence-dir D] [--resume] | regulus bench lab flow --agent <a> --task <t> [--host H] [--model M] [--host-version V] [--budget-s N] [--seed N] [--retries N] [--variant V] [--export F] [--evidence-dir D] [--resume] | regulus bench lab report --evidence-dir <dir>"
 }
 
 // BenchLabAgentsCmd implements `regulus bench lab agents`.
@@ -127,6 +128,7 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 	config := fs.String("config", "", "replay an exported configuration exactly")
 	export := fs.String("export", "", "write the executed configuration as replayable JSON")
 	evidenceDir := fs.String("evidence-dir", "", "write Lab evidence (config + outcomes + reports) to this directory")
+	resume := fs.Bool("resume", false, "skip execution when evidence-dir already holds matching evaluable evidence (reruns inconclusive or mismatched dirs)")
 	if err := fs.Parse(args); err != nil {
 		return labOptions{}, 2, false
 	}
@@ -139,6 +141,7 @@ func parseBenchLabFlags(mode string, args []string, stderr io.Writer) (labOption
 		host: *host, hostVersion: *hostVersion, model: *model,
 		budget: *budget, seed: *seed, retries: *retries, variant: *variant,
 		config: *config, export: *export, evidenceDir: *evidenceDir,
+		resume: *resume,
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -311,12 +314,64 @@ func (io IO) finishBenchLabRun(prep benchLabRunPrep, res bench.LabResult, starte
 	return benchLabExit(res.Verdict)
 }
 
+// labEvidenceMatches reports whether stored evidence was produced by the
+// same experiment: exact equality on every experiment-defining field plus
+// the corpus version. Anything else means rerun, never silent reuse.
+func labEvidenceMatches(stored, cfg bench.LabConfig) bool {
+	if stored.Mode != cfg.Mode || stored.Task != cfg.Task ||
+		stored.Agent != cfg.Agent || stored.Host != cfg.Host ||
+		stored.Model != cfg.Model || stored.BudgetS != cfg.BudgetS ||
+		stored.Seed != cfg.Seed || stored.Retries != cfg.Retries ||
+		stored.Variant != cfg.Variant || stored.SuiteVersion != bench.AgentSuiteVersion {
+		return false
+	}
+	if len(stored.Agents) != len(cfg.Agents) {
+		return false
+	}
+	for i := range stored.Agents {
+		if stored.Agents[i] != cfg.Agents[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// labResultsEvaluable reports whether stored results already prove
+// something: at least one pass or fail. Anything else (timeouts, infra,
+// not-run) must be retried, never skipped.
+func labResultsEvaluable(results []bench.LabResult) bool {
+	for _, r := range results {
+		if r.Verdict == bench.LabPass || r.Verdict == bench.LabFail {
+			return true
+		}
+	}
+	return false
+}
+
+// tryResumeLabEvidence implements --resume for one evidence dir: when the
+// dir holds valid evidence from the same experiment with an evaluable
+// verdict, it prints the stored report and reports skipping (no host
+// runs, no new model calls, no rewrite). Any other state (missing,
+// unreadable, mismatched, inconclusive) reports running.
+func (io IO) tryResumeLabEvidence(dir string, cfg bench.LabConfig) bool {
+	stored, m, _, results, err := bench.ReadLabEvidence(dir)
+	if err != nil || !labEvidenceMatches(stored, cfg) || !labResultsEvaluable(results) {
+		return false
+	}
+	fmt.Fprintf(io.Stdout, "lab: evidence up to date in %s, skipped (resume)\n", dir)
+	fmt.Fprint(io.Stdout, bench.RenderLabReport(stored, m, results))
+	return true
+}
+
 // BenchLabRunCmd implements `regulus bench lab run|flow`.
 func (io IO) BenchLabRunCmd(mode string, args []string) int {
 	started := time.Now().UTC()
 	prep, code, ok := io.prepareBenchLabRun(mode, args)
 	if !ok {
 		return code
+	}
+	if prep.opts.resume && prep.opts.evidenceDir != "" && io.tryResumeLabEvidence(prep.opts.evidenceDir, prep.cfg) {
+		return 0
 	}
 	res := benchLabRunFunc(context.Background(), prep.runner, prep.agent, prep.task, prep.split, prep.cfg, io.Dir)
 	return io.finishBenchLabRun(prep, res, started, mode)
@@ -422,6 +477,9 @@ func printBenchLabComparison(stdout io.Writer, cmp bench.LabComparison) {
 // host versions, export, evidence, printing and the exit mapping.
 // Messages and exit codes are byte-identical to the legacy sequence.
 func (io IO) completeBenchLabCompare(prep benchLabComparePrep, started time.Time) int {
+	if prep.opts.resume && prep.opts.evidenceDir != "" && io.tryResumeLabEvidence(prep.opts.evidenceDir, prep.cfg) {
+		return 0
+	}
 	cmp, err := benchLabCompareFunc(context.Background(), prep.contestants, prep.task, prep.split, prep.cfg, io.Dir)
 	if err != nil {
 		fmt.Fprintf(io.Stderr, "bench lab: %v\n", err)

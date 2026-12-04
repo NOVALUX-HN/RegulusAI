@@ -110,3 +110,21 @@ It is the first step of F21.3, before any experiment runs. The fix belongs next 
    did not report tokens and the run is not evidence.
 4. Only then `--reps 3` over the split, with `--evidence-dir` and the F21.1 baseline
    protocol (`docs/quality-adjusted-performance-audit.md` §4).
+
+## Resume protocol (F21.3 lesson, 2026-12-03)
+
+`--check` only proves auth is stored; it never proves the model answers.
+Rate limits surface as plain timeouts with `tokens 0+0 unknown` while the
+provider error (`AI.Error.RateLimit`) only appears in `opencode.log`.
+So before any matrix or resume:
+
+1. Semaphore: one cheap known-fast task first (e.g. `bench lab compare
+   --agents anchored,verify-first --task AT1 --budget-s 60 --evidence-dir
+   <fresh-dir>`). AT1 passes in ~15s with a healthy backend.
+2. Only if the semaphore reports measured tokens, run the matrix.
+3. Resume natively with `--resume`: a task whose evidence dir already holds
+   matching evaluable evidence (same task/agents/model/seed/flags) is
+   skipped with `skipped (resume)` and its stored report reprinted — no
+   host runs, no new model calls. Inconclusive (timeout/infra) or
+   mismatched dirs always rerun. Never mix models silently: a resume with
+   a different `--model` is a new experiment, not the same matrix.
