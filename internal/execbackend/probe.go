@@ -120,6 +120,10 @@ func IsPolicySignal(text string) (string, bool) {
 	return "", false
 }
 
+// hostOS is runtime.GOOS behind a seam: tests force the Windows-only
+// branch on hosts where it is otherwise unreachable.
+var hostOS = runtime.GOOS
+
 // HostProbe tests empirically whether this host can execute a freshly
 // built binary: it compiles a minimal program and runs it.
 //
@@ -133,8 +137,8 @@ func IsPolicySignal(text string) (string, bool) {
 // attached, so the native path keeps its existing behaviour and the
 // real error surfaces where it happens.
 func HostProbe(ctx context.Context, run CommandRunner, goBin string) (bool, string) {
-	if runtime.GOOS != "windows" {
-		return false, "host is " + runtime.GOOS + "; no Windows application-control policy applies"
+	if hostOS != "windows" {
+		return false, "host is " + hostOS + "; no Windows application-control policy applies"
 	}
 	if run == nil {
 		run = DefaultRun

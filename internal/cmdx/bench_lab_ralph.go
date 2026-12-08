@@ -23,7 +23,6 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"regulus-ai/internal/bench"
@@ -181,31 +180,14 @@ func (io IO) BenchLabRalphCmd(args []string) int {
 		last = make(map[string]bench.LabComparison)
 		var still []string
 		for _, id := range pending {
-			cargs := []string{"--agents", *agents, "--task", id}
-			if *model != "" {
-				cargs = append(cargs, "--model", *model)
-			}
-			if hasSeed {
-				cargs = append(cargs, "--seed", strconv.FormatInt(*seed, 10))
-			}
-			if hasRetries {
-				cargs = append(cargs, "--retries", strconv.Itoa(*retries))
-			}
-			if hasBudget {
-				cargs = append(cargs, "--budget-s", strconv.Itoa(*budget))
-			}
-			if *variant != "" {
-				cargs = append(cargs, "--variant", *variant)
-			}
-			if *host != "" {
-				cargs = append(cargs, "--host", *host)
-			}
-			if *evidenceParent != "" {
-				cargs = append(cargs, "--evidence-dir", filepath.Join(*evidenceParent, id))
-			}
-			if *resume {
-				cargs = append(cargs, "--resume")
-			}
+			cargs := labCompareArgs(labCompareArgsOptions{
+				Agents: *agents, Task: id, Model: *model,
+				Seed: *seed, HasSeed: hasSeed,
+				Retries: *retries, HasRetries: hasRetries,
+				Budget: *budget, HasBudget: hasBudget,
+				Variant: *variant, Host: *host,
+				EvidenceParent: *evidenceParent, Resume: *resume,
+			})
 			// The exit code is informational (compare already prints
 			// its own verdict lines); the promise decides pending.
 			_ = io.BenchLabCompareCmd(cargs)

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"regulus-ai/internal/executil"
 	"regulus-ai/internal/pxexec"
 )
 
@@ -26,6 +27,7 @@ var ErrContainerUnreachable = errors.New("container daemon unreachable")
 // the process exit code (-1 when the process never ran).
 var containerExecFunc = func(ctx context.Context, name string, args ...string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	executil.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -80,14 +82,18 @@ var labCmdExe = func(argv ...string) (string, error) {
 	if len(argv) == 0 {
 		return "", fmt.Errorf("agent lab: empty command")
 	}
-	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	cmd := exec.Command(argv[0], argv[1:]...)
+	executil.HideWindow(cmd)
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
 // labWslPath converts a Windows path to its WSL form via wslpath;
 // tests stub it.
 var labWslPath = func(win string) (string, error) {
-	out, err := exec.Command("wslpath", "-u", win).CombinedOutput()
+	cmd := exec.Command("wslpath", "-u", win)
+	executil.HideWindow(cmd)
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 

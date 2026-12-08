@@ -31,7 +31,8 @@ import (
 // allowedLaunch names non-test files outside internal/pxexec that may
 // still call exec.Command/CommandContext, with the motivo.
 var allowedLaunch = map[string]string{
-	"internal/gates/gates_exec.go": "ShRunner/StructuredRunner/runShell env-policy + kill-gate + cpu stats (NOV-81 security features; F15.4 runner scope)",
+	"internal/gates/gates_exec.go":     "ShRunner/StructuredRunner/runShell env-policy + kill-gate + cpu stats (NOV-81 security features; F15.4 runner scope)",
+	"internal/bench/agentcontainer.go": "docker/wslpath/cmd.exe host probes need the caller context plus combined output and exit code; every spawn calls executil.HideWindow and tests stub the seam (NOV-88 lab containers)",
 }
 
 // allowedImport names non-test files outside internal/pxexec that may

@@ -73,7 +73,7 @@ func TestAmendRevalidationRenewsFreshness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if hits, _ := Search(root, Query{}); len(hits) != 0 {
+	if hits, _ := Search(root, Query{Now: now()}); len(hits) != 0 {
 		t.Fatalf("precondition: the expired claim must be hidden, got %d", len(hits))
 	}
 
@@ -83,7 +83,7 @@ func TestAmendRevalidationRenewsFreshness(t *testing.T) {
 		t.Fatalf("amend: %v", err)
 	}
 
-	hits, err := Search(root, Query{})
+	hits, err := Search(root, Query{Now: now()})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
